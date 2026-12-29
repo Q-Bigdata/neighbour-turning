@@ -1,0 +1,4 @@
+{
+ "none_rev": {"model": "none", "reverse": true},
+ "grid_rev": {"model": "quant", "sigma_sw": 0.0, "step_sw": 0.0060, "reverse": true}
+}
