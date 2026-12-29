@@ -1,7 +1,7 @@
-"""sim2.py -- revision-2 calibration generators (2D agents with known rules) and observation models.
+"""sim2.py -- calibration generators (2D agents with known rules) and observation models.
 
 Generators (speed s0 = 1 length unit per s; internal step 1/120 s, recorded at 60 Hz):
-  state        zonal state rule of revision 1 (repulsion, alignment, attraction), no collective turns
+  state        zonal state rule (repulsion, alignment, attraction), no collective turns
   state_delay  alignment and attraction to neighbours' state 0.1 s earlier, turning inertia
                (relaxation time 0.25 s) and leader-started collective turns
   state_dist   distance-weighted alignment (Cucker-Smale-like, weight d0/d) with attraction and
@@ -9,7 +9,7 @@ Generators (speed s0 = 1 length unit per s; internal step 1/120 s, recorded at 6
   common       no coupling at all: every agent follows a common turning wave that travels through
                the group from front to back (wave evaluated at each agent's initial offset), plus
                independent turning noise
-  change       rate rule of revision 1 (neighbour turning, line-of-sight rotation, expansion),
+  change       rate rule (neighbour turning, line-of-sight rotation, expansion),
                no cohesion term
   copy         turn copying (neighbour turning rate) with weak alignment, weak cohesion,
                short-range repulsion and leader-started turns (a mixed rule led by neighbour turning)

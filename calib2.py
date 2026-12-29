@@ -1,4 +1,4 @@
-"""calib2.py -- revision-2 calibration: known generators x observation models, whole-run holdout.
+"""calib2.py -- calibration across known generators and observation models with whole-run holdout.
 Usage: python calib2.py <cache_dir> <out_csv> <obs_json> [generators]
 obs_json: {"name": {"model": "white|quant|corr|none", "sigma_sw": .., "step_sw": .., "corr_frames": ..}, ...}
 with sigma and grid step given as fractions of speed x filter window (s * w), as for the jackdaws."""

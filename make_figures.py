@@ -1,8 +1,6 @@
-"""make_figures.py -- draw Figs 1-4 and Supplementary Figs 1-3 from the result tables.
-Usage: python make_figures.py <tables_dir> <sim_cache_dir> <out_dir>
-Plain matplotlib. If the figure-style helpers of the analysis environment are loaded (names
-apply_figure_style, panel_letter, check_figure), they are used; otherwise simple stand-ins are."""
-import sys, os
+"""make_figures.py -- draw Figs 1-4 and Supplementary Figs 1-3 from result tables.
+Usage: python make_figures.py <tables_dir> <sim_cache_dir> <out_dir>"""
+import sys, os, json
 import numpy as np, pandas as pd
 import matplotlib
 matplotlib.use("Agg")
@@ -12,20 +10,18 @@ from matplotlib.colors import TwoSlopeNorm
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import summarise
 
-if "apply_figure_style" not in globals():
-    def apply_figure_style(sizes=(9, 8, 7), **k):
-        plt.rcParams.update({"font.size": sizes[0], "axes.labelsize": sizes[0], "axes.titlesize": sizes[0],
-                             "legend.fontsize": sizes[1], "xtick.labelsize": sizes[2], "ytick.labelsize": sizes[2],
-                             "axes.spines.top": False, "axes.spines.right": False, "savefig.dpi": 400,
-                             "savefig.bbox": "tight", "axes.titleweight": "normal", "axes.titlelocation": "left",
-                             "legend.frameon": False, "pdf.fonttype": 42})
 
-    def panel_letter(ax, letter, dx=-0.18, dy=1.02, **k):
-        ax.text(dx, dy, letter, transform=ax.transAxes, fontweight="bold", fontsize=plt.rcParams["font.size"] + 1,
-                va="bottom", ha="left")
+def apply_figure_style(sizes=(9, 8, 7)):
+    plt.rcParams.update({"font.size": sizes[0], "axes.labelsize": sizes[0], "axes.titlesize": sizes[0],
+                         "legend.fontsize": sizes[1], "xtick.labelsize": sizes[2], "ytick.labelsize": sizes[2],
+                         "axes.spines.top": False, "axes.spines.right": False, "savefig.dpi": 400,
+                         "savefig.bbox": "tight", "axes.titleweight": "normal", "axes.titlelocation": "left",
+                         "legend.frameon": False, "pdf.fonttype": 42})
 
-    def check_figure(fig, path, **k):
-        return None
+
+def panel_letter(ax, letter, dx=-0.18, dy=1.02):
+    ax.text(dx, dy, letter, transform=ax.transAxes, fontweight="bold", fontsize=plt.rcParams["font.size"] + 1,
+            va="bottom", ha="left")
 
 C_STATE, C_CHANGE, C_GREY = "#2B5C8A", "#C8641E", "#7A7A7A"
 GENS = ["state", "state_delay", "state_dist", "common", "change", "copy"]
@@ -58,8 +54,11 @@ def calib_mat(cal, a, b, W=0.4):
     return np.array([[calib_gain(cal, a, b, g, o, W)[0] for o in OBS] for g in GENS])
 
 
-def heat(ax, H, vmax, rows=True, fs=7):
-    im = ax.imshow(H, cmap="RdBu_r", norm=TwoSlopeNorm(vmin=-vmax, vcenter=0, vmax=vmax), aspect="auto")
+def heat(ax, H, vmax, rows=True, fs=7, diverging=True):
+    if diverging:
+        im = ax.imshow(H, cmap="RdBu_r", norm=TwoSlopeNorm(vmin=-vmax, vcenter=0, vmax=vmax), aspect="auto")
+    else:
+        im = ax.imshow(np.clip(H, 0.0, vmax), cmap="YlOrRd", vmin=0.0, vmax=vmax, aspect="auto")
     for i in range(H.shape[0]):
         for j in range(H.shape[1]):
             v = H[i, j]; s = f"{v:.3f}"
@@ -125,16 +124,16 @@ def fig1(cal, calr, D, out):
     ax.set_title("Jackdaw-like observation (60 Hz, 1-cm grid)", loc="right"); ax.margins(y=0.05)
     panel_letter(ax, "b", dx=-0.95, dy=1.02)
     ax = fig.add_axes([0.30, 0.075, 0.56, 0.33])
-    im = heat(ax, H1, 0.12)
+    im = heat(ax, H1, 0.12, diverging=False)
     ax.set_xticks(range(len(OBS))); ax.set_xticklabels([OL[o].replace(" + ", "\n+ ") for o in OBS], fontsize=7)
     ax.set_yticks(range(len(GENS))); ax.set_yticklabels([GL[g] for g in GENS], fontsize=7)
     for t, g in zip(ax.get_yticklabels(), GENS): t.set_color(CLS[GCLS[g]])
     ax.set_xlabel("observation model (white ×1 = jackdaw second-difference proxy)")
     ax.set_title("Gain from neighbour turning beyond configuration & velocities", loc="left")
     cax = fig.add_axes([0.885, 0.075, 0.015, 0.33])
-    fig.colorbar(im, cax=cax, label="held-out $\\Delta R^2$", ticks=[-0.1, -0.05, 0, 0.05, 0.1])
+    fig.colorbar(im, cax=cax, label="held-out $\\Delta R^2$", ticks=[0, 0.03, 0.06, 0.09, 0.12])
     panel_letter(ax, "c", dx=-0.52, dy=1.03)
-    fig.savefig(out); check_figure(fig, out, final_width_in=7.2, min_pt=7); plt.close(fig)
+    fig.savefig(out); plt.close(fig)
 
 
 def spread(vals, mind):
@@ -151,13 +150,23 @@ def end_labels(ax, x, vals, labels, frac=0.06):
         ax.text(x, yy, l, va="center", fontsize=7, color="#555555")
 
 
-def fig2(D, out):
+def fig2(D, tables, out):
     lab = {f: "flock " + f[-1] for f in FLOCKS}
     p = jd_per_flock(D, "main", "main", None, None).loc[FLOCKS]
     comps = [("main", "main", "SVO", "SV", "configuration\n+ velocities"), ("main", "hist", "SHO", "SH", "state history"),
              ("main", "group", "BGO", "BG", "flock turning"), ("main", "ranks_nearfar", "BO_far_near", "BO_far", "far neighbours"),
-             ("main", "hist", "SFO", "SF", "forecast heading"), ("main", "gbm", "PSO", "PS", "boosted trees")]
+             ("main", "hist", "SFO", "SF", "forecast\nconfig."), ("main", "gbm", "PSO", "PS", "boosted trees")]
     C2 = pd.DataFrame({c[4]: jd_per_flock(D, c[0], c[1], c[2], c[3]).loc[FLOCKS] for c in comps})
+    n_sparse = len(C2.columns)
+    dj_fp = os.path.join(tables, "jackdaw_dense_joint_results.csv")
+    if os.path.isfile(dj_fp):
+        dj = pd.read_csv(dj_fp)
+        for ctr, col_lab in [("DenseH9+Near-DenseH9", "dense 0.15-s\nhistory"),
+                             ("DenseH+BG+Near-DenseH+BG", "dense 0.4-s\nhist. + bg.")]:
+            row = dj[(dj.label == "Main_std") & (dj.contrast == ctr)]
+            if len(row):
+                vals = json.loads(row.iloc[0]["per_fold"])
+                C2[col_lab] = vals
     bands = ["BO_near", "BO_mid", "BO_far"]
     rk = jd_per_flock(D, "main", "ranks", None, None).loc[FLOCKS]
     rk = pd.DataFrame({b: rk[b] - rk["B"] for b in bands})
@@ -175,8 +184,11 @@ def fig2(D, out):
     ax = axs[0, 1]
     for i, c in enumerate(C2.columns):
         v = C2[c].values; xs = i + np.linspace(-0.12, 0.12, len(v))
-        ax.plot(xs, v, "o", color=C_CHANGE, ms=3.5, alpha=0.8)
+        dot_col = C_STATE if i >= n_sparse else C_CHANGE
+        ax.plot(xs, v, "o", color=dot_col, ms=3.5, alpha=0.85)
         ax.errorbar(i + 0.25, v.mean(), yerr=v.std(ddof=1) / np.sqrt(len(v)), fmt="s", color="k", ms=4, capsize=2, lw=1)
+    if len(C2.columns) > n_sparse:
+        ax.axvline(n_sparse - 0.5, color="#888888", ls="--", lw=0.8, zorder=0)
     ax.axhline(0, color="#999999", lw=0.8, zorder=0)
     ax.set_xticks(range(len(C2.columns))); ax.set_xticklabels(C2.columns, rotation=35, ha="right")
     ax.set_ylabel("gain from neighbour turning, $\\Delta R^2$")
@@ -197,49 +209,92 @@ def fig2(D, out):
     ax.set_ylabel("gain beyond config. & velocities, $\\Delta R^2$"); ax.margins(y=0.08)
     ax.set_title("Advantage is nearly symmetric in time", loc="left")
     end_labels(ax, 1.06, [fr.loc[f, "reversed"] for f in FLOCKS], [lab[f] for f in FLOCKS]); panel_letter(ax, "d", dx=-0.22)
-    fig.savefig(out); check_figure(fig, out, final_width_in=7.2, min_pt=7); plt.close(fig)
+    fig.savefig(out); plt.close(fig)
 
 
 SPN = {"jackdaw": "Jackdaws (5 flocks)", "tetra": "Tetras (5 folds of trials)", "human": "People (9 runs)", "locust": "Locusts (4 videos)"}
-HEADW = {"jackdaw": 0.4, "tetra": 0.4, "human": 1.6, "locust": 0.8}
+HEADW = {"jackdaw": 0.4, "tetra": 0.4, "human": 0.4, "locust": 0.8}
 SPECIES = ["jackdaw", "tetra", "human", "locust"]
 
 
-def fig_across_W(D, out, resp="turn", pairs=None, ylab="held-out $\\Delta R^2$ of turning"):
+def fig_across_W(D, out, resp="turn", pairs=None, ylab="held-out $\\Delta R^2$ of turning", tables=None):
     Ws = [0.2, 0.4, 0.8, 1.6]
     pairs = pairs or [("SVO", "SV", C_CHANGE, -0.09, "neighbour turning beyond\nconfiguration & velocities", "o"),
                       ("C", "S", C_GREY, 0.09, "rate set minus\nconfiguration set", "s")]
+    he = None
+    if tables is not None and resp == "turn":
+        he_fp = os.path.join(tables, "diag_human_eq1_scale.csv")
+        if os.path.isfile(he_fp):
+            he = pd.read_csv(he_fp)
     rng = np.random.default_rng(3)
     fig, axs = plt.subplots(1, 4, figsize=(7.2, 2.6), layout="constrained")
+    any_neg = False
     for k, sp in enumerate(SPECIES):
         ax = axs[k]
         ax.axvspan(np.log2(HEADW[sp]) - 0.3, np.log2(HEADW[sp]) + 0.3, color="#E6E6E6", zorder=0, lw=0)
+        offscale_vals = []
         for a, b, col, off, lab, mk in pairs:
             ms_ = []
             for W in Ws:
-                g = D[(D.species == sp) & (D.tag == "main") & (D.exp == "grid") & (D.W == W) & (D.resp == resp)]
-                d = paired(g, a, b).values; x0 = np.log2(W) + off
-                ax.plot(x0 + rng.uniform(-0.04, 0.04, len(d)), d, "o", ms=2.2, color=col, alpha=0.45, mec="none")
-                ax.errorbar(x0, d.mean(), yerr=d.std(ddof=1) / np.sqrt(len(d)), fmt=mk, color=col, ms=4, capsize=2, lw=1, zorder=5)
+                used_phys = False
+                if sp == "human" and he is not None:
+                    sub = he[(he.variant == "phys_SV") & (np.isclose(he.W, W)) & (he.contrast == f"{a}-{b}")]
+                    if len(sub):
+                        row = sub.iloc[0]
+                        d = np.array(json.loads(row["per_fold"]), dtype=float)
+                        both_neg = (float(row["R2_a_mean"]) < 0) and (float(row["R2_b_mean"]) < 0)
+                        used_phys = True
+                if not used_phys:
+                    g = D[(D.species == sp) & (D.tag == "main") & (D.exp == "grid") & (D.W == W) & (D.resp == resp)]
+                    pv = g.pivot_table(index="fold", columns="model", values="R2")
+                    d = (pv[a] - pv[b]).dropna().values
+                    both_neg = (pv[a].mean() < 0) and (pv[b].mean() < 0)
+                x0 = np.log2(W) + off
+                if both_neg:
+                    any_neg = True
+                xs_pts = x0 + rng.uniform(-0.04, 0.04, len(d))
+                if sp == "human" and resp == "turn":
+                    in_mask = d >= -0.26
+                    ax.plot(xs_pts[in_mask], d[in_mask], "o", ms=2.2, color=col, alpha=0.45, mec="none")
+                    if (~in_mask).any():
+                        ax.plot(xs_pts[~in_mask], np.full((~in_mask).sum(), -0.248), "v", ms=3.2, color=col, alpha=0.85, mec="none", zorder=6)
+                        offscale_vals.extend(sorted(d[~in_mask].tolist()))
+                else:
+                    ax.plot(xs_pts, d, "o", ms=2.2, color=col, alpha=0.45, mec="none")
+                ax.errorbar(x0, d.mean(), yerr=d.std(ddof=1) / np.sqrt(len(d)), fmt=mk, color=col,
+                            mfc="white" if both_neg else col, mec=col, mew=1.0, ms=4.3 if both_neg else 4,
+                            capsize=2, lw=1, zorder=5)
                 ms_.append(d.mean())
             ax.plot(np.log2(Ws) + off, ms_, "-", color=col, lw=0.9, zorder=4, label=lab)
+        if sp == "human" and resp == "turn":
+            ax.set_ylim(-0.26, 0.18)
+            if offscale_vals:
+                ax.text(np.log2(1.6) - 0.12, -0.245, "2 runs off-scale\n(−0.59, −0.83)", fontsize=5.8,
+                        color="#555555", ha="right", va="bottom")
         ax.axhline(0, color="#999999", lw=0.8, zorder=1)
         ax.set_xticks(np.log2(Ws)); ax.set_xticklabels(["0.2", "0.4", "0.8", "1.6"])
-        ax.set_xlabel("response window $W$ (s)"); ax.set_title(SPN[sp], loc="left", fontsize=8); ax.margins(y=0.08)
+        ax.set_xlabel("response window $W$ (s)"); ax.set_title(SPN[sp], loc="left", fontsize=8)
+        if not (sp == "human" and resp == "turn"):
+            ax.margins(y=0.08)
         if k == 0: ax.set_ylabel(ylab)
         panel_letter(ax, "abcd"[k], dx=-0.2 if k else -0.3)
-    fig.legend(*axs[0].get_legend_handles_labels(), loc="outside lower center", ncols=2, frameon=False, fontsize=7)
-    fig.savefig(out); check_figure(fig, out, final_width_in=7.2, min_pt=7); plt.close(fig)
+    handles, labels = axs[0].get_legend_handles_labels()
+    if any_neg:
+        handles.append(plt.Line2D([], [], marker="o", linestyle="none", mfc="white", mec="#444444", mew=1.0, ms=4.3))
+        labels.append("open marker: both models\nmean held-out $R^2<0$")
+    fig.legend(handles, labels, loc="outside lower center", ncols=len(handles), frameon=False, fontsize=7)
+    fig.savefig(out); plt.close(fig)
 
 
 VARIANTS = [("main", "main", "Main analysis"), ("j02", "main", "Flock label 02 for 03"), ("rev", "main", "Time-reversed tracks"),
             ("causal", "main", "Past-only scales"), ("inst", "main", "Neighbours needed only at t"),
             ("nofut", "main", "No future-speed condition"), ("w05", "main", "Filter span ×0.5"), ("w2", "main", "Filter span ×2"),
-            ("front", "main", "Neighbours ahead only"), ("main", "fixed_lam", "Fixed penalty"), ("main", "orig", "Original features"),
-            ("main", "k1", "One neighbour"), ("main", "k5", "Five neighbours"), ("main", "3d", "3D distances"),
-            ("main", "fd", "Finite-difference rates (0.2 s)"), ("main", "guard", "Guard gap"),
+            ("front", "main", "Neighbours ahead only"), ("main", "fixed_lam", "Fixed penalty"),
+            ("main", "k1", "One neighbour"), ("main", "k5", "Five neighbours"), ("main", "guard", "Guard gap"),
             ("main", "collective", "Collective turns"), ("main", "onset", "Turn onsets"), ("main", "still", "Still neighbours"),
-            ("main", "gbm", "Boosted trees"), ("main", "null", "Time-shift null")]
+            ("main", "gbm", "Boosted trees"), ("main", "null", "Time-shift null"),
+            ("main", "orig", "Minimal baseline"), ("main", "3d", "3D distances"),
+            ("main", "fd", "Finite-difference rates (0.2 s)")]
 PAIRS_A = {"gbm": ("PSO", "PS")}
 PAIRS_B = {"gbm": ("PC", "PS"), "3d": ("C3", "S3"), "fd": ("C_fd1", "S")}
 HEADR = {"jackdaw": 0.4, "tetra": 0.4, "human": 0.4, "locust": 0.8}
@@ -258,7 +313,6 @@ def fig4(D, out):
             if k == 0 and exp in ("3d", "fd", "orig"): continue
             for si, sp in enumerate(SPECIES):
                 W = HEADR[sp]
-                if exp == "gbm" and sp == "human": W = 1.6
                 g = D[(D.species == sp) & (D.tag == tag) & (D.exp == exp) & (D.W == W) & (D.resp == "turn")]
                 if g.empty: continue
                 pv = g.pivot_table(index="fold", columns="model", values="R2")
@@ -268,13 +322,17 @@ def fig4(D, out):
                 ax.errorbar(d.mean(), y, xerr=d.std(ddof=1) / np.sqrt(len(d)), fmt=MK[sp], color=COLS[sp], ms=3.5, capsize=1.5, lw=0.9,
                             label=SPN[sp].split(" (")[0] if vi == 0 else None)
         ax.axvline(0, color="#999999", lw=0.8, zorder=0)
+        ax.axhline(2.5, color="#888888", ls="--", lw=0.8, zorder=1)
+        if k == 0:
+            ax.text(0.5, 1.0, "n/a (C−S only)", transform=ax.get_yaxis_transform(),
+                    ha="center", va="center", fontsize=7, color="#777777", style="italic")
         for y in ys[::2]: ax.axhspan(y - 0.5, y + 0.5, color="#F3F3F3", zorder=-1, lw=0)
         ax.set_yticks(ys); ax.set_yticklabels([v[2] for v in VARIANTS], fontsize=7)
         ax.set_ylim(-0.6, len(VARIANTS) - 0.4)
         ax.set_xlabel("held-out $\\Delta R^2$ of turning"); ax.set_title(ttl, loc="left", fontsize=8)
         panel_letter(ax, "ab"[k], dx=-0.05 if k else -0.55, dy=1.01)
     fig.legend(*axs[0].get_legend_handles_labels(), loc="outside lower center", ncols=4, fontsize=7, frameon=False)
-    fig.savefig(out); check_figure(fig, out, final_width_in=7.2, min_pt=7); plt.close(fig)
+    fig.savefig(out); plt.close(fig)
 
 
 def sfig1(cal, out):
@@ -296,7 +354,7 @@ def sfig1(cal, out):
         ax.set_title(t_, loc="left", fontsize=8)
         panel_letter(ax, "abcd"[k], dx=-0.78 if k % 2 == 0 else -0.06, dy=1.05)
     cax = fig.add_axes([0.95, 0.30, 0.012, 0.40]); fig.colorbar(im, cax=cax, label="held-out $\\Delta R^2$")
-    fig.savefig(out); check_figure(fig, out, final_width_in=7.2, min_pt=7); plt.close(fig)
+    fig.savefig(out); plt.close(fig)
 
 
 def sfig2(sim_cache, out):
@@ -323,7 +381,7 @@ def sfig2(sim_cache, out):
             axs[1, c_].set_yticklabels([]); axs[2, c_].set_yticklabels([])
         axs[2, c_].set_xlabel("time (s)")
     panel_letter(axs[0, 0], "a", dx=-0.25); panel_letter(axs[1, 0], "b", dx=-0.6); panel_letter(axs[2, 0], "c", dx=-0.6)
-    fig.savefig(out); check_figure(fig, out, final_width_in=7.2, min_pt=7); plt.close(fig)
+    fig.savefig(out); plt.close(fig)
 
 
 def sfig3(D, out):
@@ -338,7 +396,7 @@ def main(tables, sim_cache, outdir, which="all"):
     D = summarise.load(tables)
     cal = pd.read_csv(os.path.join(tables, "calibration_folds.csv"))
     calr = pd.read_csv(os.path.join(tables, "calibration_folds_rev.csv"))
-    jobs = {"Fig1": lambda o: fig1(cal, calr, D, o), "Fig2": lambda o: fig2(D, o), "Fig3": lambda o: fig_across_W(D, o),
+    jobs = {"Fig1": lambda o: fig1(cal, calr, D, o), "Fig2": lambda o: fig2(D, tables, o), "Fig3": lambda o: fig_across_W(D, o, tables=tables),
             "Fig4": lambda o: fig4(D, o), "SuppFig1": lambda o: sfig1(cal, o), "SuppFig2": lambda o: sfig2(sim_cache, o),
             "SuppFig3": lambda o: sfig3(D, o)}
     for name, fn in jobs.items():

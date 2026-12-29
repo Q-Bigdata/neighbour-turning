@@ -1,6 +1,6 @@
 """standardise.py -- convert the public trajectory files to (T, N, 3) position arrays.
 
-Revision 2:
+Notes:
 * jackdaw frames are indexed by round(t * 60) (nominal 60 Hz), which gives no (ID, frame)
   collisions; the old median-increment rounding overwrote 562 positions;
 * jackdaw labels 02 and 03 of DataS1 share 49,905 of their lines; both are written, and the

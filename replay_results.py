@@ -1,4 +1,4 @@
-"""Replay the six score-based figures, LaTeX tables and Source Data for R1."""
+"""Replay the score-based figures, LaTeX tables and Source Data from archived results."""
 
 import argparse
 import shutil

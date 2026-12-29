@@ -1,6 +1,6 @@
 # Neighbour turning in jackdaw flocks
 
-Analysis for *Neighbour turning forecasts jackdaw flight turns without identifying the steering rule* (R1, with corrected rank contrasts).
+Analysis for *Neighbour turning forecasts jackdaw flight turns and bounds trajectory-based rule inference*.
 
 ## Environment
 
@@ -19,9 +19,13 @@ python -B replay_results.py replay
 ```
 
 The command needs an empty output directory. It redraws Figs. 1–4 and Supplementary
-Figs. 1 and 3 from the archived per-fold scores and calibration results in `results/`.
-The replay writes six PNGs in `replay/figures/`, LaTeX tables in
-`replay/tables/tex/` and `replay/Source_Data.xlsx`. The workbook includes
+Figs. 1 and 3 from the archived per-fold scores and calibration results in `results/`
+(including the pedestrian $W = 0.4\text{ s}$ boosted-tree runs, the jackdaw dense-history
+and causal local-background joint controls in `results/jackdaw_dense_joint_results.csv`,
+and the diagnostic control tables in `results/diag_*.csv`).
+The replay writes six PNGs in `replay/figures/`, LaTeX tables (`table1.tex` and
+`si_tab_*.tex`, including Supplementary Tables 17–20) in `replay/tables/tex/` and
+`replay/Source_Data.xlsx` (17 sheets). The workbook includes
 the archived time series for Supplementary Fig. 2. The underlying trajectory
 snapshots are not part of the score archive. To include a local copy of the
 submitted image, pass `--suppfig2 path/to/SuppFig2.png` to the replay command.
@@ -66,6 +70,14 @@ recording blocks. The mean paired gain in held-out R² for `SVO - SV` is approxi
 0.07532. SV includes focal motion, neighbour configuration and velocity-weighted
 terms. SVO adds the three nearest neighbours' turning rates. The fold labels are in
 `results/fold_map.csv`.
+
+The jackdaw dense frame-by-frame history, causal local-background joint controls and
+leave-out-Flock-04 refits (Supplementary Table 17) are reproduced from standardized
+jackdaw tracks by `run_jackdaw_joint.py` together with `run_diagnostics.py` (producing the 54-row `results/jackdaw_dense_joint_results.csv`).
+The symmetric simulated dense-history calibration (Supplementary Table 18), jackdaw
+six-label diagnostics and dense-history absolute $R^2$ summaries (Supplementary Table 19),
+and dimensionally consistent equation (1) pedestrian scaling check (Supplementary Table 20)
+are reproduced by `run_diagnostics.py`.
 
 ## License
 

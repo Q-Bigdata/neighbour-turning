@@ -1,4 +1,4 @@
-"""analyse2.py -- revision-2 comparisons for one dataset and one row variant.
+"""analyse2.py -- model comparisons for one dataset and one row variant.
 Usage: python analyse2.py <rows_dir> <out_dir> <dataset> <tag> [experiments]
 Writes <out_dir>/scores_<dataset>_<tag>.csv (one row per experiment x response x window x fold x
 model) and pooled_<dataset>_<tag>.csv (variance-weighted pooled held-out R2)."""
@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pipeline2 as p2
 
 LAGS_S = [0.2, 0.4, 0.8, 1.6]
-HEADLINE_W = {"jackdaw": [0.4], "tetra": [0.4], "locust": [0.8], "human": [1.6, 0.4]}
+HEADLINE_W = {"jackdaw": [0.4], "tetra": [0.4], "locust": [0.8], "human": [0.4, 1.6]}
 
 # model sets: every model in a set is scored on identical rows
 MAIN = {"B": ["B"], "S": ["B", "S0"], "C": ["B", "OF", "OM"], "SC": ["B", "S0", "OF", "OM"],
@@ -164,7 +164,7 @@ def run(R, meta, name, tag, exps):
                 go("k1", k_set("0-0"), "turn", W)
                 go("k5", k_set("0-4"), "turn", W)
         elif exp == "gbm":
-            for W in heads[:1]:
+            for W in heads:
                 li = LAGS_S.index(W); t0 = time.time()
                 for r in p2.gbm_score(R, folds, "turn", li, GBM, W, ntrain=30000):
                     for m in GBM:

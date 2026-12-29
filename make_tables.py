@@ -85,8 +85,8 @@ EXPN = {"main": "Main", "hist": "History", "group": "Flock turning", "group_loca
         "front": "Ahead and behind", "ranks": "Ranks", "ranks_nearfar": "Near given far", "single": "Single neighbours",
         "collective": "Collective turns", "onset": "Turn onsets", "still": "Still neighbours", "crawl": "Crawling",
         "null": "Time-shift null", "guard": "Guard gap", "3d": "3D distances", "fd": "Finite differences",
-        "k1": "One neighbour", "k5": "Five neighbours", "gbm": "Boosted trees", "orig": "Original features, fixed penalty",
-        "orig_nested": "Original features, nested penalty", "fixed_lam": "Fixed penalty"}
+        "k1": "One neighbour", "k5": "Five neighbours", "gbm": "Boosted trees", "orig": "Minimal baseline, fixed penalty",
+        "orig_nested": "Minimal baseline, nested penalty", "fixed_lam": "Fixed penalty"}
 
 
 def f4(x):
@@ -94,12 +94,25 @@ def f4(x):
 
 
 def pv(x):
-    return "--" if not np.isfinite(x) else (f"{x:.3f}" if x >= 0.001 else f"{x:.1e}")
+    return "--" if not np.isfinite(x) else (f"{x:.4f}" if x >= 0.0001 else f"{x:.1e}")
+
+
+def exact_rows(sp, tag, exp, W, a, b, resp="turn"):
+    g = D[(D.species == sp) & (D.tag == tag) & (D.exp == exp) & (D.W == W) & (D.resp == resp)]
+    if g.empty:
+        return np.nan
+    ga = g[g.model == a].drop_duplicates("fold")
+    gb = g[g.model == b].drop_duplicates("fold")
+    common_folds = set(ga.fold).intersection(set(gb.fold))
+    ga = ga[ga.fold.isin(common_folds)]
+    return int(ga.n_test.sum()) if len(ga) else np.nan
 
 
 def ncom(sp, tag, exp, W, resp="turn"):
     g = D[(D.species == sp) & (D.tag == tag) & (D.exp == exp) & (D.W == W) & (D.resp == resp)]
-    m = g.n_common.max() if len(g) else np.nan
+    if g.empty:
+        return np.nan
+    m = g.drop_duplicates(["fold", "model"]).groupby("model").n_test.sum().max()
     return int(m) if pd.notna(m) else np.nan
 
 
@@ -112,7 +125,7 @@ def crow(r, label=None, extra=None):
 
 def contrast_table(fn, rows_spec, caption, label, note_rows=True):
     """rows_spec: list of (species, tag, exp, W, a, b, group_label)."""
-    lines = [r"\begin{longtable}{@{}p{6.6cm}lrrrrrrr@{}}", r"\caption{" + caption + r"}\label{" + label + r"}\\",
+    lines = [r"\begin{longtable}{@{}p{6.5cm}rrrrrrr@{}}", r"\caption{" + caption + r"}\label{" + label + r"}\\",
              r"\toprule", r"Contrast & Rows & Mean & s.e.m. & Pos. & $P$ & Min & Max \\", r"\midrule", r"\endfirsthead",
              r"\toprule", r"Contrast & Rows & Mean & s.e.m. & Pos. & $P$ & Min & Max \\", r"\midrule", r"\endhead",
              r"\bottomrule", r"\endfoot"]
@@ -122,10 +135,10 @@ def contrast_table(fn, rows_spec, caption, label, note_rows=True):
         if g.empty: continue
         if grp != cur:
             lines.append(r"\multicolumn{8}{@{}l}{\emph{" + grp + r"}}\\"); cur = grp
-        n = ncom(sp, tag, exp, W)
+        n = exact_rows(sp, tag, exp, W, a, b)
         lines.append(crow(g.iloc[0], extra=f"{n:,}" if np.isfinite(n) else "--"))
     lines.append(r"\end{longtable}")
-    open(os.path.join(OUT, fn), "w").write("\n".join(lines) + "\n")
+    open(os.path.join(OUT, fn), "w", encoding="utf-8").write("\n".join(lines) + "\n")
 
 
 # ---------------------------------------------------------------- Table 1
@@ -164,9 +177,10 @@ for sp in SP:
         duration_min = duration / 60
     a = NA[NA.dataset == sp]
     rate = int(round(1 / a.dt.median()))
-    s_nnd = a.sigma_over_nnd * 100; s_sw = a.sigma / (a.speed * FILT[sp]) * 100
-    rows = ncom(sp, "main", "main", HEAD[sp])
-    t1.append(" & ".join([SPN[sp], str(rate), REC[sp], f"{ntr:,}", f"{duration_min:,.1f}", f"{FILT[sp]:.2f}",
+    w_act = float(a.filter_s.median())
+    s_nnd = a.sigma_over_nnd * 100; s_sw = a.sigma_over_sw * 100
+    rows = exact_rows(sp, "main", "main", HEAD[sp], "SVO", "SV")
+    t1.append(" & ".join([SPN[sp], str(rate), REC[sp], f"{ntr:,}", f"{duration_min:,.1f}", f"{w_act:.2f}",
                           f"{a.nnd.median():.{2 if sp != 'tetra' else 1}f} {UNIT[sp]}",
                           f"{s_nnd.median():.2f} [{s_nnd.min():.2f}--{s_nnd.max():.2f}]",
                           f"{s_sw.median():.2f}", f"${a.d2_lag1.median():.2f}$".replace("$-", "$-"),
@@ -275,6 +289,8 @@ def spec(sp, W, tag="main"):
              ("k1", [("SVO", "SV"), ("C", "S")]), ("k5", [("SVO", "SV"), ("C", "S")]),
              ("orig", [("C", "S")]), ("orig_nested", [("C", "S")]), ("fixed_lam", [("SVO", "SV"), ("C", "S")])]
     for exp, pairs in order:
+        if sp == "tetra" and exp == "ranks_nearfar":
+            continue
         for a, b in pairs:
             rs.append((sp, tag, exp, W, a, b, EXPN[exp]))
     return rs
@@ -282,41 +298,65 @@ def spec(sp, W, tag="main"):
 
 CAPS = {"jackdaw": "Jackdaw analyses at $W=0.4$~s", "tetra": "Tetra analyses at $W=0.4$~s",
         "human": "Pedestrian analyses at $W=0.4$~s", "locust": "Locust analyses at $W=0.8$~s"}
-COMMON = (r" Contrasts are paired differences in held-out $R^2$ across held-out recordings: mean, s.e.m., number positive out of the number of recordings, exact two-sided sign-flip $P$, and the smallest and largest recording. Rows: time points scored on identical rows for all models of the comparison. For tetras the far band is ranks 5--7 (groups of 8 and 10); for the other species it is ranks 20--22 in the rank analysis and 10--12 in the near-given-far analysis.")
+BASE_CAP = (r" Contrasts are paired differences in held-out $R^2$ across held-out recordings: mean, s.e.m., number positive out of the number of recordings, exact two-sided sign-flip $P$, and the smallest and largest recording. Rows: focal time points actually scored across held-out test folds on identical rows for all models of the comparison.")
+FAR_OTHER = r" The far band is ranks 20--22 in the rank analysis and ranks 10--12 in the near-given-far analysis."
+FAR_TETRA = r" The far band is ranks 5--7 (groups of 8 and 10)."
 for sp, lab in [("jackdaw", "tab:jd"), ("tetra", "tab:tetra"), ("human", "tab:human"), ("locust", "tab:locust")]:
-    contrast_table(f"si_tab_{sp}.tex", spec(sp, HEAD[sp]), r"\textbf{" + CAPS[sp] + r".}" + COMMON, lab)
-contrast_table("si_tab_human16.tex", spec("human", 1.6), r"\textbf{Pedestrian analyses at the pre-specified window $W=1.6$~s.}" + COMMON, "tab:human16")
+    far_txt = FAR_TETRA if sp == "tetra" else FAR_OTHER
+    contrast_table(f"si_tab_{sp}.tex", spec(sp, HEAD[sp]), r"\textbf{" + CAPS[sp] + r".}" + BASE_CAP + far_txt, lab)
+contrast_table("si_tab_human16.tex", spec("human", 1.6), r"\textbf{Pedestrian analyses at $W=1.6$~s.}" + BASE_CAP + FAR_OTHER, "tab:human16")
 contrast_table("si_tab_humanfront.tex",
                [("human", "front", "main", W, a, b, f"Neighbours ahead only, $W={W}$~s") for W in [0.4, 1.6] for a, b in
                 [("SVO", "SV"), ("SVF", "SV"), ("C", "S"), ("SV", "B"), ("BO", "B")]],
-               r"\textbf{Pedestrians, with neighbours restricted to those ahead.}" + COMMON, "tab:humanfront")
+               r"\textbf{Pedestrians, with neighbours restricted to those ahead.}" + BASE_CAP, "tab:humanfront")
 
 # ---------------------------------------------------------------- S11 robustness across species
-VAR = [("main", "main", "Main analysis"), ("j02", "main", "Flock label 02 for 03"), ("rev", "main", "Time-reversed tracks"),
-       ("causal", "main", "Past-only scales"), ("inst", "main", "Neighbours needed only at $t$"),
-       ("nofut", "main", "No future-speed condition"), ("w05", "main", "Filter span $\\times0.5$"), ("w2", "main", "Filter span $\\times2$"),
-       ("front", "main", "Neighbours ahead only"), ("main", "fixed_lam", "Fixed penalty"), ("main", "k1", "One neighbour"),
-       ("main", "k5", "Five neighbours"), ("main", "guard", "Guard gap"), ("main", "collective", "Collective turns"),
-       ("main", "onset", "Turn onsets"), ("main", "still", "Still neighbours"), ("main", "null", "Time-shift null")]
-L = [r"\begin{longtable}{@{}lllrrrr@{}}",
-     r"\caption{\textbf{Robustness of the forecasting gains across species.} Neighbour turning beyond configuration and velocities ($\Delta_\Omega$, SVO$-$SV) and the rate set minus the configuration set (C$-$S) at each species' headline window (jackdaws, tetras and people 0.4~s; locusts 0.8~s): mean $\pm$ s.e.m.\ across held-out recordings and number positive. Dashes: not applicable or not run.}\label{tab:robust}\\",
-     r"\toprule", r"Variant & Species & & $\Delta_\Omega$ & pos. & C$-$S & pos. \\", r"\midrule", r"\endfirsthead",
-     r"\toprule", r"Variant & Species & & $\Delta_\Omega$ & pos. & C$-$S & pos. \\", r"\midrule", r"\endhead", r"\bottomrule", r"\endfoot"]
-for tag, exp, name in VAR:
+VAR21 = [
+    ("main", "main", "Main analysis", ("SVO", "SV"), ("C", "S")),
+    ("j02", "main", "Flock label 02 for 03", ("SVO", "SV"), ("C", "S")),
+    ("rev", "main", "Time-reversed tracks", ("SVO", "SV"), ("C", "S")),
+    ("causal", "main", "Past-only scales", ("SVO", "SV"), ("C", "S")),
+    ("inst", "main", "Neighbours needed only at $t$", ("SVO", "SV"), ("C", "S")),
+    ("nofut", "main", "No future-speed condition", ("SVO", "SV"), ("C", "S")),
+    ("w05", "main", "Filter span $\\times0.5$", ("SVO", "SV"), ("C", "S")),
+    ("w2", "main", "Filter span $\\times2$", ("SVO", "SV"), ("C", "S")),
+    ("front", "main", "Neighbours ahead only", ("SVO", "SV"), ("C", "S")),
+    ("main", "fixed_lam", "Fixed penalty", ("SVO", "SV"), ("C", "S")),
+    ("main", "orig", "Minimal baseline", None, ("C", "S")),
+    ("main", "k1", "One neighbour", ("SVO", "SV"), ("C", "S")),
+    ("main", "k5", "Five neighbours", ("SVO", "SV"), ("C", "S")),
+    ("main", "3d", "3D distances", None, ("C3", "S3")),
+    ("main", "fd", "Finite-difference rates (0.2~s)", None, ("C_fd1", "S")),
+    ("main", "guard", "Guard gap", ("SVO", "SV"), ("C", "S")),
+    ("main", "collective", "Collective turns", ("SVO", "SV"), ("C", "S")),
+    ("main", "onset", "Turn onsets", ("SVO", "SV"), ("C", "S")),
+    ("main", "still", "Still neighbours", ("SVO", "SV"), ("C", "S")),
+    ("main", "gbm", "Boosted trees", ("PSO", "PS"), ("PC", "PS")),
+    ("main", "null", "Time-shift null", ("SVO", "SV"), ("C", "S")),
+]
+L = [r"\begin{longtable}{@{}llrrrr@{}}",
+     r"\caption{\textbf{Robustness of the forecasting gains across species.} Neighbour turning beyond configuration and velocities ($\Delta_\Omega$; SVO$-$SV for ridge models, turning beyond configuration primitives for boosted trees) and the rate set minus the configuration set (C$-$S; rate minus configuration primitives for boosted trees) across all 21 analysis variants shown in Fig.~4, evaluated at each species' headline window (jackdaws, tetras and people 0.4~s; locusts 0.8~s): mean $\pm$ s.e.m.\ across held-out recordings and number positive. Dashes indicate contrasts not defined for a given variant.}\label{tab:robust}\\",
+     r"\toprule", r"Variant & Species & $\Delta_\Omega$ & pos. & C$-$S & pos. \\", r"\midrule", r"\endfirsthead",
+     r"\toprule", r"Variant & Species & $\Delta_\Omega$ & pos. & C$-$S & pos. \\", r"\midrule", r"\endhead", r"\bottomrule", r"\endfoot"]
+for tag, exp, name, pa, pb in VAR21:
     first = True
     for sp in SP:
         cells = []
-        for a, b in [("SVO", "SV"), ("C", "S")]:
-            c = C[(C.species == sp) & (C.tag == tag) & (C.exp == exp) & (C.W == HEAD[sp]) & (C.resp == "turn") & (C.a == a) & (C.b == b)]
-            if len(c):
-                r = c.iloc[0]; cells += [f"{f4(r['mean'])} $\\pm$ {f4(r['sem'])}", f"{int(r.n_pos)}/{int(r.n)}"]
-            else:
+        for pair in (pa, pb):
+            if pair is None:
                 cells += ["--", "--"]
+            else:
+                a, b = pair
+                c = C[(C.species == sp) & (C.tag == tag) & (C.exp == exp) & (C.W == HEAD[sp]) & (C.resp == "turn") & (C.a == a) & (C.b == b)]
+                if len(c):
+                    r = c.iloc[0]; cells += [f"{f4(r['mean'])} $\\pm$ {f4(r['sem'])}", f"{int(r.n_pos)}/{int(r.n)}"]
+                else:
+                    cells += ["--", "--"]
         if all(x == "--" for x in cells): continue
-        L.append(" & ".join([name if first else "", SPN[sp], ""] + cells) + r" \\"); first = False
+        L.append(" & ".join([name if first else "", SPN[sp]] + cells) + r" \\"); first = False
     L.append(r"\addlinespace")
 L.append(r"\end{longtable}")
-open(os.path.join(OUT, "si_tab_robust.tex"), "w").write("\n".join(L) + "\n")
+open(os.path.join(OUT, "si_tab_robust.tex"), "w", encoding="utf-8").write("\n".join(L) + "\n")
 
 # ---------------------------------------------------------------- S12 pooled R2
 P = pd.concat([pd.read_csv(f, keep_default_na=False, na_values=[""]) for f in glob.glob(os.path.join(T, "pooled_*_main_*.csv"))])
@@ -360,5 +400,176 @@ for tag, exp, a, b, name in KEY:
     d = (p[a] - p[b]).values
     L.append(" & ".join([name] + [f4(x) for x in d]) + r" \\")
 L += [r"\bottomrule", r"\end{tabular}"]
-open(os.path.join(OUT, "si_tab_perflock.tex"), "w").write("\n".join(L) + "\n")
+open(os.path.join(OUT, "si_tab_perflock.tex"), "w", encoding="utf-8").write("\n".join(L) + "\n")
+
+# ---------------------------------------------------------------- S17 jackdaw dense history & joint local background
+dj_csv = os.path.join(T, "jackdaw_dense_joint_results.csv")
+if os.path.isfile(dj_csv):
+    dj = pd.read_csv(dj_csv)
+    def dj_row(label_csv, contrast_csv, display_name):
+        r = dj[(dj.label == label_csv) & (dj.contrast == contrast_csv)].iloc[0]
+        return f"{display_name} & {int(r.rows):,} & {f4(r['mean'])} & {f4(r['sem'])} & {int(r.n_pos)}/{int(r.n)} & {pv(r.p_signflip)} & {f4(r['min'])} & {f4(r['max'])} \\\\"
+    L17 = [
+        r"\begin{longtable}{@{}>{\raggedright\arraybackslash}p{6.6cm}rrrrrrr@{}}",
+        r"\caption{\textbf{Jackdaw dense frame-by-frame history, causal local-background joint controls and leave-out-Flock-04 refits ($W=0.4$~s).} Models within each block are fitted and scored on identical rows requiring continuous 24-frame (0.4~s) past tracking of the focal bird and its three nearest neighbours and at least 12 eligible neighbours (except the first two rows, which refit the main SVO$-$SV analysis with Flock~04 excluded from both training and test). SparseH, current SV plus lags at 0.1, 0.2 and 0.4~s; DenseH9 and DenseH24, current SV plus every frame over the past 0.15~s (9 frames, matching the causal filter span) or 0.4~s (24 frames); BG, causal local (ranks 4--9) and flock (all others) mean turning at $t$ and lags 0.1, 0.2 and 0.4~s (BG0 uses $t$ only); Near, turning of ranks 1--3; Far, turning of ranks 10--12. Exact two-sided sign-flip $P$ values are shown to four decimal places; absolute held-out $R^2$ values and inner-CV penalties $\lambda$ for each model are listed in Supplementary Table~19b.}\label{tab:densejoint}\\",
+        r"\toprule", r"Contrast & Rows & Mean & s.e.m. & Pos. & $P$ & Min & Max \\", r"\midrule", r"\endfirsthead",
+        r"\toprule", r"Contrast & Rows & Mean & s.e.m. & Pos. & $P$ & Min & Max \\", r"\midrule", r"\endhead",
+        r"\bottomrule", r"\endfoot",
+        r"\multicolumn{8}{@{}l}{\emph{Main analysis refitted without Flock 04 (4 flocks)}}\\ ",
+        dj_row("Main_no04_full", "Main_SVO-SV", "Main SVO$-$SV without Flock 04 (flocks 01, 03, 05, 06)"),
+        dj_row("Alt02_no04_full", "Main_SVO-SV", "Alt-02 SVO$-$SV without Flock 04 (flocks 01, 02, 05, 06)"),
+        r"\multicolumn{8}{@{}l}{\emph{Five flocks (01, 03--06), matched joint rows}}\\ ",
+        dj_row("Main_std", "SVO-SV", "Near beyond current configuration and velocities (SVO$-$SV)"),
+        dj_row("Main_std", "SparseH+Near-SparseH", "Near beyond sparse 3-lag history and velocities"),
+        dj_row("Main_std", "SparseH+BG0+Near-SparseH+BG0", "Near beyond sparse 3-lag history and causal BG0"),
+        dj_row("Main_std", "DenseH9+Near-DenseH9", "Near beyond dense 9-frame (0.15~s) history"),
+        dj_row("Main_std", "DenseH+Near-DenseH", "Near beyond dense 24-frame (0.4~s) history"),
+        dj_row("Main_std", "DenseH+Far-DenseH", "Far (ranks 10--12) beyond dense 24-frame history"),
+        dj_row("Main_std", "DenseH+BG+Near-DenseH+BG", "Near beyond dense 24-frame history and causal BG"),
+        dj_row("Main_std", "DenseH+BG+Far-DenseH+BG", "Far beyond dense 24-frame history and causal BG"),
+        dj_row("Main_std", "DenseH+BG+Far+Near-DenseH+BG+Far", "Near beyond dense 24-frame history, causal BG and Far"),
+        r"\multicolumn{8}{@{}l}{\emph{Five flocks (01, 03--06), strict per-inner-fold preprocessing}}\\ ",
+        dj_row("Main_std_strict", "DenseH+Near-DenseH", "Near beyond dense 24-frame history (strict inner CV)"),
+        dj_row("Main_std_strict", "DenseH+BG+Near-DenseH+BG", "Near beyond dense 24-frame history and BG (strict inner CV)"),
+        dj_row("Main_causal_strict", "DenseH+BG+Near-DenseH+BG", "Near beyond dense 24-frame history and BG (past-only scales, strict)"),
+        r"\multicolumn{8}{@{}l}{\emph{Label 02 for 03 (01, 02, 04--06), matched joint rows}}\\ ",
+        dj_row("Alt02_std", "DenseH+Near-DenseH", "Near beyond dense 24-frame history (label 02)"),
+        dj_row("Alt02_std", "DenseH+BG+Near-DenseH+BG", "Near beyond dense 24-frame history and causal BG (label 02)"),
+        dj_row("Alt02_causal_strict", "DenseH+BG+Near-DenseH+BG", "Near beyond dense 24-frame history and BG (label 02, past-only, strict)"),
+        r"\multicolumn{8}{@{}l}{\emph{Refitted without Flock 04 (01, 03, 05, 06), matched joint rows}}\\ ",
+        dj_row("No04_03_std", "SVO-SV", "Near beyond current configuration and velocities"),
+        dj_row("No04_03_std", "SparseH+Near-SparseH", "Near beyond sparse 3-lag history and velocities"),
+        dj_row("No04_03_std", "DenseH9+Near-DenseH9", "Near beyond dense 9-frame (0.15~s) history"),
+        dj_row("No04_03_std", "DenseH+Near-DenseH", "Near beyond dense 24-frame history"),
+        dj_row("No04_03_std", "DenseH+Far-DenseH", "Far (ranks 10--12) beyond dense 24-frame history"),
+        dj_row("No04_03_std", "DenseH+BG+Near-DenseH+BG", "Near beyond dense 24-frame history and causal BG"),
+        dj_row("No04_03_std", "DenseH+BG+Far-DenseH+BG", "Far beyond dense 24-frame history and causal BG"),
+        dj_row("No04_03_std", "DenseH+BG+Far+Near-DenseH+BG+Far", "Near beyond dense 24-frame history, causal BG and Far"),
+        r"\multicolumn{8}{@{}l}{\emph{Refitted without Flock 04, label 02 for 03 (01, 02, 05, 06)}}\\ ",
+        dj_row("No04_02_std", "DenseH+Near-DenseH", "Near beyond dense 24-frame history (label 02, no Flock 04)"),
+        dj_row("No04_02_std", "DenseH+BG+Near-DenseH+BG", "Near beyond dense 24-frame history and BG (label 02, no Flock 04)"),
+        r"\end{longtable}",
+    ]
+    open(os.path.join(OUT, "si_tab_densejoint.tex"), "w", encoding="utf-8").write("\n".join(L17) + "\n")
+
+# ---------------------------------------------------------------- S18 simulated dense-history calibration
+sd_csv = os.path.join(T, "diag_sim_dense_results.csv")
+if os.path.isfile(sd_csv):
+    sd = pd.read_csv(sd_csv)
+    GLS = {"state": "Zonal state", "state_delay": "Delayed align. + turns",
+           "state_dist": "Dist.-weighted + turns", "common": "No interaction (wave)",
+           "change": "Rate rule", "copy": "Turn copying + align."}
+    L18 = [
+        r"\begin{tabular}{@{}lrrrrrrr@{}}",
+        r"\toprule",
+        r"Generator & SVO$-$SV & $+$Near $\mid$ H9 & $+$Near $\mid$ H24 & $+$Near $\mid$ H24+BG & $R^2_{\mathrm{SVO}}$ & $R^2_{\mathrm{H9}}$ & $R^2_{\mathrm{H24+BG}}$ \\",
+        r"\midrule",
+    ]
+    for gname in GENS:
+        sub = sd[sd.gen == gname].set_index("contrast")
+        if sub.empty:
+            continue
+        def pm(c):
+            r = sub.loc[c]
+            return f"{f4(r['mean'])}$\\pm${r['sem']:.4f}"
+        L18.append(" & ".join([
+            GLS[gname],
+            pm("SVO-SV"), pm("DenseH9+Near-DenseH9"), pm("DenseH24+Near-DenseH24"), pm("DenseH24+BG+Near-DenseH24+BG"),
+            f4(sub.loc["SVO-SV", "R2_a_mean"]),
+            f4(sub.loc["DenseH9+Near-DenseH9", "R2_b_mean"]),
+            f4(sub.loc["DenseH24+BG+Near-DenseH24+BG", "R2_b_mean"]),
+        ]) + r" \\")
+    L18 += [r"\bottomrule", r"\end{tabular}"]
+    open(os.path.join(OUT, "si_tab_sim_dense.tex"), "w", encoding="utf-8").write("\n".join(L18) + "\n")
+
+# ---------------------------------------------------------------- S19 jackdaw 6-label diagnostics & Table 17 abs R2
+fd_csv = os.path.join(T, "diag_jackdaw_flock_summary.csv")
+ar_csv = os.path.join(T, "diag_densejoint_abs_r2.csv")
+if os.path.isfile(fd_csv) and os.path.isfile(ar_csv):
+    fd = pd.read_csv(fd_csv)
+    ar = pd.read_csv(ar_csv)
+    L19 = [
+        r"\noindent\textbf{a}, Per-flock kinematic and main $W=0.4$~s ridge diagnostics (Flock 02$^*$ evaluated in place of Flock 03).\\[3pt]",
+        r"\begin{tabular}{@{}lrrrrrrrrrrr@{}}",
+        r"\toprule",
+        r"Flock & Dur. & Med.\ $N$ & Speed & NND & Pol. & $|\omega|$ & RMS & $R^2_{\mathrm B}$ & $R^2_{\mathrm{SV}}$ & SV$-$B & $\Delta_\Omega$ \\",
+        r" & (s) & & (m s$^{-1}$) & (m) & & (rad s$^{-1}$) & (mm) & & & & \\",
+        r"\midrule",
+    ]
+    for _, r in fd.iterrows():
+        fl = r["flock"] + (r"$^*$" if not bool(r["in_main"]) else "")
+        L19.append(" & ".join([
+            fl, f"{r['duration_s']:.1f}", f"{r['med_simultaneous_birds']:.1f}",
+            f"{r['med_speed_ms']:.2f}", f"{r['med_nnd_m']:.2f}", f"{r['med_polarization']:.3f}",
+            f"{r['med_abs_omega_rads']:.3f}", f"{r['quad_rms_mm']:.2f}",
+            f4(r["R2_B"]), f4(r["R2_SV"]), f4(r["SV_minus_B"]), f4(r["SVO_minus_SV"]),
+        ]) + r" \\")
+    L19 += [r"\bottomrule", r"\end{tabular}", r"\par\vspace{8pt}",
+            r"\noindent\textbf{b}, Absolute held-out $R^2$ and inner-CV penalties $\lambda$ for the nested models of Supplementary Table~17.\\[3pt]",
+            r"\begin{tabular}{@{}lrrrrrr@{}}",
+            r"\toprule",
+            r"Model & $p$ & 5-flock $R^2$ & Flock 04 $R^2$ & 5-flock $\lambda$ & 4-flock no-04 $R^2$ & 4-flock $\lambda$ \\",
+            r"\midrule"]
+    ar5 = ar[ar.config == "Main_std"].set_index("model")
+    ar4 = ar[ar.config == "No04_03_std"].set_index("model")
+    keep_m = ["B", "SV", "SVO", "SparseH", "SparseH+Near", "SparseH+BG0", "SparseH+BG0+Near",
+              "DenseH9", "DenseH9+Near", "DenseH24", "DenseH24+Near", "DenseH24+BG", "DenseH24+BG+Near"]
+    def lam_rng(s):
+        vals = sorted(set(json.loads(s)))
+        return f"{vals[0]:g}" if len(vals) == 1 else f"{vals[0]:g}--{vals[-1]:g}"
+    for m in keep_m:
+        r5, r4 = ar5.loc[m], ar4.loc[m]
+        L19.append(" & ".join([
+            m.replace("+", "$+$"), str(int(r5["n_features"])),
+            f"{f4(r5['mean_R2'])}$\\pm${r5['sem_R2']:.4f}",
+            f4(r5["R2_flock04"]),
+            lam_rng(r5["per_flock_lam"]),
+            f"{f4(r4['mean_R2'])}$\\pm${r4['sem_R2']:.4f}",
+            lam_rng(r4["per_flock_lam"]),
+        ]) + r" \\")
+    L19 += [r"\bottomrule", r"\end{tabular}"]
+    open(os.path.join(OUT, "si_tab_flockdiag.tex"), "w", encoding="utf-8").write("\n".join(L19) + "\n")
+
+# ---------------------------------------------------------------- S20 pedestrian consistent Eq. (1) scaling
+he_csv = os.path.join(T, "diag_human_eq1_scale.csv")
+if os.path.isfile(he_csv):
+    he = pd.read_csv(he_csv)
+    L20 = [
+        r"\begin{tabular}{@{}llrrrrrrr@{}}",
+        r"\toprule",
+        r"Scaling & $W$ (s) & Rows & SVF$-$SV & SVO$-$SV & SV$-$B & $R^2_{\mathrm{SV}}$ & $R^2_{\mathrm{SVF}}$ & $R^2_{\mathrm{SVO}}$ \\",
+        r"\midrule",
+    ]
+    vlabels = [("standard", "Standard"), ("dimless_OF", "Scaled F"), ("phys_SV", "Physical SV")]
+    for vk, vlab in vlabels:
+        first = True
+        for W in [0.2, 0.4, 0.8, 1.6]:
+            sub = he[(he.variant == vk) & (he.W == W)].set_index("contrast")
+            if sub.empty:
+                continue
+            def pmh(c):
+                r = sub.loc[c]
+                return f"{f4(r['mean'])}$\\pm${r['sem']:.4f}"
+            L20.append(" & ".join([
+                vlab if first else "", f"{W}", f"{int(sub.loc['SVF-SV', 'rows']):,}",
+                pmh("SVF-SV"), pmh("SVO-SV"), pmh("SV-B"),
+                f4(sub.loc["SVF-SV", "R2_b_mean"]), f4(sub.loc["SVF-SV", "R2_a_mean"]), f4(sub.loc["SVO-SV", "R2_a_mean"]),
+            ]) + r" \\")
+            first = False
+        L20.append(r"\addlinespace")
+    # Add rank flatness block under Physical SV at W=0.4 s
+    rk = he[he.variant == "phys_SV_ranks"].set_index("contrast")
+    if not rk.empty:
+        L20.append(r"\midrule")
+        L20.append(r"\multicolumn{9}{@{}l}{\emph{Physical SV rank bands at $W=0.4$~s (8 runs with $\ge22$ neighbours, 190,377 rows)}}\\")
+        for ck, clab in [("SVO_near-SV_near", "Ranks 1--3"), ("SVO_mid-SV_mid", "Ranks 10--12"), ("SVO_far-SV_far", "Ranks 20--22")]:
+            r = rk.loc[ck]
+            L20.append(" & ".join([
+                clab, "0.4", f"{int(r['rows']):,}", "--",
+                f"{f4(r['mean'])}$\\pm${r['sem']:.4f} ({int(r['n_pos'])}/{int(r['n'])})", "--",
+                f4(r["R2_b_mean"]), "--", f4(r["R2_a_mean"]),
+            ]) + r" \\")
+    L20 += [r"\bottomrule", r"\end{tabular}"]
+    open(os.path.join(OUT, "si_tab_humaneq1.tex"), "w", encoding="utf-8").write("\n".join(L20) + "\n")
+
 print("tables written to", OUT)

@@ -1,4 +1,4 @@
-"""build2.py -- build revision-2 primitive rows for each dataset and variant.
+"""build2.py -- build per-neighbour primitive rows for each dataset and variant.
 Usage: python build2.py <tracks_dir> <out_dir> <dataset> <tag>
 tags: main, j02 (jackdaw label 02 in place of 03), rev (time-reversed tracks), causal (past-only
 d_ref, speed scale and speed threshold), inst (neighbours need only be tracked at t), nofut (no

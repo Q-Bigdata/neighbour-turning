@@ -1,4 +1,4 @@
-"""pipeline2.py -- revision-2 core: per-neighbour primitives, model designs and scoring.
+"""pipeline2.py -- core per-neighbour primitives, model designs and held-out scoring.
 
 Rows are built once per recording as primitives (bearing, heading difference, distances, speeds,
 optic-flow rates, neighbour turning, lagged state, focal motion, walls, group turning) for up to
@@ -233,7 +233,7 @@ def block(R, spec, resp, W_s=None):
                     add(cw * ew, 1); add(ew, 1)
             if R.get("is_corridor", False):
                 add(np.cos(R["psi_i"]), 1); add(np.abs(R["y_c"]), 1)
-    elif name == "B0":                      # revision-1 baseline (no speed or corridor terms)
+    elif name == "B0":                      # minimal baseline (no speed or corridor terms)
         if turn:
             add(R["om_i"], -1)
             if "walls" in R:
